@@ -1,0 +1,49 @@
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+    --bg-color: #0b0e11; /* Koyu Siyah */
+    --card-bg: #181a20;
+    --primary: #D90429;
+    --text-white: #eaecef;
+    --text-gray: #848E9C;
+    --border-color: #2B3139;
+    --green: #0ECB81;
+}
+
+body {
+    background-color: var(--bg-color);
+    @apply text-textMain font-sans antialiased overflow-x-hidden;
+    font-family: 'IBM Plex Sans', sans-serif;
+}
+
+/* SABİT ARKA PLAN GÖRSELİ */
+.fixed-bg {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 0; /* En arkada */
+  background-image: url('/trustloop-bg-logo.png'); /* public klasöründe olmalı */
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  filter: blur(5px); /* Arka plan görselini bulanıklaştır */
+  opacity: 0.3; /* Bulanık görselin ne kadar belli olacağı (0.1 - 1.0 arası) */
+  pointer-events: none;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { @apply bg-border rounded-full hover:bg-primary/50 transition; }
+
+.market-table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.market-table th { @apply text-xs text-textMuted uppercase font-semibold text-left py-4 border-b border-border; }
+.market-table td { @apply py-4 border-b border-border/50 text-sm font-medium transition-colors; }
+.market-table tr:hover td { @apply bg-white/5; }
+.big-stat { font-weight: 700; letter-spacing: -0.5px; }
