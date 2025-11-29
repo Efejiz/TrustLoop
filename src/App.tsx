@@ -12,7 +12,7 @@ const MODULE_NAME = "coingunu";
 const ENTRY_FEE_SUI = 0.01;
 const ENTRY_FEE_MIST = 10000000; 
 
-// --- GÜVENLİ VERİ OKUMA ---
+// --- GÜVENLİ VERİ OKUMA (Eski Basit Yöntem) ---
 const safeStr = (val: any) => {
     try {
         if (val === null || val === undefined) return "";
@@ -27,27 +27,6 @@ const safeStr = (val: any) => {
     } catch { return ""; }
 };
 
-// --- TOOLTIP COMPONENT ---
-const Tooltip = ({ text, children }: { text: string, children: React.ReactNode }) => {
-    const [isVisible, setIsVisible] = useState(false);
-    return (
-        <div className="relative inline-block" onMouseEnter={() => setIsVisible(true)} onMouseLeave={() => setIsVisible(false)}>
-            {children}
-            <AnimatePresence>
-                {isVisible && (
-                    <motion.div 
-                        initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 5 }}
-                        className="absolute bottom-full mb-2 left-1/2 -translate-x-1/2 w-48 p-2 bg-black/90 border border-white/10 rounded-lg text-[10px] text-gray-300 text-center shadow-xl z-50 pointer-events-none backdrop-blur-sm"
-                    >
-                        {text}
-                        <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-black/90 rotate-45 border-r border-b border-white/10"></div>
-                    </motion.div>
-                )}
-            </AnimatePresence>
-        </div>
-    );
-};
-
 function App() {
   // STATE YÖNETİMİ
   const [activeTab, setActiveTab] = useState<'markets' | 'dashboard'>('markets');
@@ -58,6 +37,10 @@ function App() {
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState<{id: number, msg: string, type: 'success'|'error', time: string}[]>([]);
   
+  // SEARCH & FILTER STATE
+  const [searchTerm, setSearchTerm] = useState('');
+  const [filterStatus, setFilterStatus] = useState<'all'|'active'|'full'>('all');
+
   // ADMIN & FORM STATES
   const [poolNameInput, setPoolNameInput] = useState('');
   const [poolDescInput, setPoolDescInput] = useState('');
@@ -142,7 +125,7 @@ function App() {
     check();
   }, [account, client]);
 
-  // --- HAVUZLARI GETİR ---
+  // --- HAVUZLARI GETİR (ESKİ YÖNTEM) ---
   const fetchPools = useCallback(async () => {
     setStats(s => ({ ...s, loading: true }));
     try {
@@ -187,7 +170,9 @@ function App() {
                 description: safeStr(f.aciklama),
                 capacity: f.kapasite,
                 status: f.doldu_mu ? "Full" : "Active",
+                // Bakiye ve Fee Formatlama
                 fee: `${ENTRY_FEE_SUI} SUI`,
+                balance: (Number(f.kasa || "0") / 1_000_000_000).toFixed(2),
                 participants: participants,
                 winners: (f.kazananlar || []).map(safeStr),
                 digest: obj.data.digest 
@@ -225,7 +210,6 @@ function App() {
               id: poolId,
               name: safeStr(f.isim),
               description: safeStr(f.aciklama),
-              // DÜZELTİLDİ: parseInt yerine Number kullanımı (daha güvenli bölme işlemi için)
               balance: (Number(f.kasa || "0") / 1_000_000_000).toFixed(2),
               capacity: f.kapasite,
               currentRound: f.mevcut_tur,
@@ -297,9 +281,8 @@ function App() {
       if (!account) { addToast("Connect Wallet", 'error'); return; }
       setIsJoining(true);
       const tx = new Transaction();
-      // DÜZELTİLDİ: tx.pure.u64 kullanımı eklendi
       const [coin] = tx.splitCoins(tx.gas, [tx.pure.u64(ENTRY_FEE_MIST)]);
-      // FIX: Random score generation is moved to on-chain using the Random Object (0x8)
+      // GÜVENLİ RASTGELELİK İÇİN ON-CHAIN RANDOM KULLANIMI
       tx.moveCall({ target: `${PACKAGE_ID}::${MODULE_NAME}::join_room`, arguments: [tx.object(id), coin, tx.object('0x8')] });
       signAndExecute({ transaction: tx }, {
           onSuccess: () => { 
@@ -317,7 +300,6 @@ function App() {
       if (!account || !selectedPool) return;
       setIsActionLoading(true);
       const tx = new Transaction();
-      // DÜZELTİLDİ: tx.pure.u64 kullanımı eklendi
       const [coin] = tx.splitCoins(tx.gas, [tx.pure.u64(ENTRY_FEE_MIST)]);
       tx.moveCall({ target: `${PACKAGE_ID}::${MODULE_NAME}::make_payment`, arguments: [tx.object(selectedPool.id), coin] });
       signAndExecute({ transaction: tx }, {
@@ -346,10 +328,6 @@ function App() {
           onError: (e) => { addToast(e.message, 'error'); setIsActionLoading(false); }
       });
   };
-
-  // --- SEARCH & FILTER STATE ---
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterStatus, setFilterStatus] = useState<'all'|'active'|'full'>('all');
 
   // --- DASHBOARD & MARKET HELPERS ---
   // Market Stats
@@ -493,8 +471,8 @@ function App() {
             >
                 <PieChart size={18}/> Dashboard
             </button>
+            {isAdmin && <div className="mt-4 p-4 text-center"><span className="text-xs bg-green/10 text-green px-2 py-1 rounded border border-green/20">Admin Mode Active</span></div>}
         </div>
-        {isAdmin && <div className="p-4 text-center"><span className="text-xs bg-green/10 text-green px-2 py-1 rounded border border-green/20">Admin Mode Active</span></div>}
       </aside>
 
       {/* MAIN */}
@@ -673,127 +651,130 @@ function App() {
                     </div>
                 </div>
 
-                                        {/* RIGHT: MARKET LIST */}
-                                        <div className="col-span-8 space-y-6">
-                                            
-                                            {/* 0. HERO SLOGAN SECTION */}
-                                            <div className="mb-2">
-                                                <h2 className="text-4xl font-bold text-white mb-2 tracking-tight">Save Together, <span className="text-primary">Win Together.</span></h2>
-                                                <p className="text-gray-400 max-w-xl leading-relaxed">
-                                                    Join decentralized savings pools, secure your SUI, and stand a chance to win the pot every round. 
-                                                    Fair, transparent, and on-chain.
-                                                </p>
-                                            </div>
-                            
-                                                            {/* 1. MARKET STATS ROW */}
-                                                            <div className="grid grid-cols-3 gap-4">
-                                                                {/* Card 1: TVL */}
-                                                                <div className="bg-[#181a20]/60 border border-white/10 p-5 rounded-2xl relative overflow-hidden group hover:border-primary/50 transition-colors">
-                                                                    <div className="absolute -right-6 -bottom-6 text-primary/10 group-hover:text-primary/20 transition-colors transform rotate-12"><Coins size={100}/></div>
-                                                                    <div className="relative z-10">
-                                                                        <p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Total Value Locked</p>
-                                                                        <h3 className="text-3xl font-black text-primary tracking-tight">{totalTVL} <span className="text-lg font-medium text-white/50">SUI</span></h3>
-                                                                    </div>
-                                                                </div>
-                                            
-                                                                {/* Card 2: Active Players */}
-                                                                <div className="bg-[#181a20]/60 border border-white/10 p-5 rounded-2xl relative overflow-hidden group hover:border-blue-500/50 transition-colors">
-                                                                    <div className="absolute -right-6 -bottom-6 text-blue-500/10 group-hover:text-blue-500/20 transition-colors transform rotate-12"><Users size={100}/></div>
-                                                                    <div className="relative z-10">
-                                                                        <p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Active Players</p>
-                                                                        <h3 className="text-3xl font-black text-blue-500 tracking-tight">{uniquePlayers}</h3>
-                                                                    </div>
-                                                                </div>
-                                            
-                                                                {/* Card 3: Total Pools */}
-                                                                <div className="bg-[#181a20]/60 border border-white/10 p-5 rounded-2xl relative overflow-hidden group hover:border-green/50 transition-colors">
-                                                                    <div className="absolute -right-6 -bottom-6 text-green/10 group-hover:text-green/20 transition-colors transform rotate-12"><TrendingUp size={100}/></div>
-                                                                    <div className="relative z-10">
-                                                                        <p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Total Pools</p>
-                                                                        <h3 className="text-3xl font-black text-green tracking-tight">{stats.pools.length}</h3>
-                                                                    </div>
-                                                                </div>
-                                                            </div>                                {/* 2. HOT POOL BANNER */}
-                                {hotPool && parseFloat(hotPool.balance || "0") > 0 && (
-                                    <div className="relative bg-gradient-to-r from-yellow-600/20 to-orange-600/20 border border-orange-500/30 rounded-2xl p-6 overflow-hidden">
-                                        <div className="absolute top-0 right-0 p-4"><Flame className="text-orange-500 animate-pulse" size={32}/></div>
-                                        <div className="relative z-10">
-                                            <div className="flex items-center gap-2 mb-2">
-                                                <span className="bg-orange-500 text-black text-[10px] font-bold px-2 py-0.5 rounded uppercase">Hot 🔥</span>
-                                                <span className="text-orange-400 text-xs font-mono">Highest Volume</span>
-                                            </div>
-                                            <h3 className="text-2xl font-bold text-white mb-1">{hotPool.name}</h3>
-                                            <p className="text-sm text-gray-400 mb-4 max-w-md truncate">{hotPool.description}</p>
-                                            <div className="flex items-center gap-6">
-                                                <div><span className="text-xs text-gray-400 block">Current Pot</span><span className="text-xl font-bold text-white">{hotPool.balance} SUI</span></div>
-                                                <div><span className="text-xs text-gray-400 block">Participants</span><span className="text-xl font-bold text-white">{hotPool.participants.length}/{hotPool.capacity}</span></div>
-                                                <button onClick={() => openPoolModal(hotPool.id)} className="bg-white text-black font-bold px-6 py-2 rounded-lg hover:scale-105 transition flex items-center gap-2 text-sm">
-                                                    View Details <ArrowUpRight size={16}/>
-                                                </button>
-                                            </div>
-                                        </div>
-                                    </div>
-                                )}
-                
-                                {/* 3. FILTERS & TABLE */}
-                                <div className="bg-[#181a20]/80 border border-white/10 rounded-2xl overflow-hidden flex flex-col">
-                                    {/* Toolbar */}
-                                    <div className="p-4 border-b border-white/5 flex justify-between items-center gap-4">
-                                        <div className="relative flex-1 max-w-md">
-                                            <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"/>
-                                            <input 
-                                                type="text" 
-                                                placeholder="Search pools..." 
-                                                value={searchTerm}
-                                                onChange={(e) => setSearchTerm(e.target.value)}
-                                                className="w-full bg-black/40 border border-white/10 rounded-lg pl-10 pr-4 py-2 text-sm text-white focus:border-primary outline-none"
-                                            />
-                                        </div>
-                                        <div className="flex items-center gap-2 bg-black/40 p-1 rounded-lg border border-white/10">
-                                            {['all', 'active', 'full'].map(status => (
-                                                <button 
-                                                    key={status}
-                                                    onClick={() => setFilterStatus(status as any)}
-                                                    className={`px-3 py-1.5 rounded-md text-xs font-bold capitalize transition ${filterStatus === status ? 'bg-white/10 text-white' : 'text-gray-500 hover:text-gray-300'}`}
-                                                >
-                                                    {status}
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                
-                                    {/* Table */}
-                                    <table className="w-full text-left">
-                                        <thead className="bg-white/5 text-xs text-gray-400 uppercase">
-                                            <tr><th className="pl-6 py-4">Name</th><th>Balance</th><th>Fee</th><th>Status</th><th className="pr-6 text-right">Action</th></tr>
-                                        </thead>
-                                        <tbody className="text-sm text-white">
-                                            {stats.loading ? (
-                                                <tr><td colSpan={5} className="text-center py-10"><Loader2 className="animate-spin mx-auto text-primary"/></td></tr>
-                                            ) : filteredPools.length === 0 ? (
-                                                <tr><td colSpan={5} className="text-center py-10 text-gray-500">No pools found matching your criteria.</td></tr>
-                                            ) : (
-                                                filteredPools.map(pool => (
-                                                    <tr key={pool.id} className="border-b border-white/5 hover:bg-white/5 transition group">
-                                                        <td className="pl-6 py-4 font-bold flex flex-col">
-                                                            <span>{pool.name}</span>
-                                                            <span className="text-[10px] text-gray-500 font-normal">{pool.participants.length} / {pool.capacity} Users</span>
-                                                        </td>
-                                                        <td className="py-4 text-white font-mono font-bold">{pool.balance || '0.00'} SUI</td>
-                                                        <td className="py-4 text-green font-mono text-xs">{pool.fee}</td>
-                                                        <td className="py-4"><span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${pool.status === 'Full' ? 'bg-red-500/10 text-red-500 border border-red-500/20' : 'bg-green/10 text-green border border-green/20'}`}>{pool.status}</span></td>
-                                                        <td className="pr-6 py-4 text-right">
-                                                            <button onClick={() => openPoolModal(pool.id)} className="border border-white/10 hover:bg-white text-white hover:text-black px-4 py-2 rounded-lg transition text-xs font-bold">
-                                                                View
-                                                            </button>
-                                                        </td>
-                                                    </tr>
-                                                ))
-                                            )}
-                                        </tbody>
-                                    </table>
+                {/* RIGHT: MARKET LIST */}
+                <div className="col-span-8 space-y-6">
+                    
+                    {/* 0. HERO SLOGAN SECTION */}
+                    <div className="mb-2">
+                        <h2 className="text-4xl font-bold text-white mb-2 tracking-tight">Save Together, <span className="text-primary">Win Together.</span></h2>
+                        <p className="text-gray-400 max-w-xl leading-relaxed">
+                            Join decentralized savings pools, secure your SUI, and stand a chance to win the pot every round. 
+                            Fair, transparent, and on-chain.
+                        </p>
+                    </div>
+
+                    {/* 1. MARKET STATS ROW */}
+                    <div className="grid grid-cols-3 gap-4">
+                        {/* Card 1: TVL */}
+                        <div className="bg-[#181a20]/60 border border-white/10 p-5 rounded-2xl relative overflow-hidden group hover:border-primary/50 transition-colors">
+                            <div className="absolute -right-6 -bottom-6 text-primary/10 group-hover:text-primary/20 transition-colors transform rotate-12"><Coins size={100}/></div>
+                            <div className="relative z-10">
+                                <p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Total Value Locked</p>
+                                <h3 className="text-3xl font-black text-primary tracking-tight">{totalTVL} <span className="text-lg font-medium text-white/50">SUI</span></h3>
+                            </div>
+                        </div>
+
+                        {/* Card 2: Active Players */}
+                        <div className="bg-[#181a20]/60 border border-white/10 p-5 rounded-2xl relative overflow-hidden group hover:border-blue-500/50 transition-colors">
+                            <div className="absolute -right-6 -bottom-6 text-blue-500/10 group-hover:text-blue-500/20 transition-colors transform rotate-12"><Users size={100}/></div>
+                            <div className="relative z-10">
+                                <p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Active Players</p>
+                                <h3 className="text-3xl font-black text-blue-500 tracking-tight">{uniquePlayers}</h3>
+                            </div>
+                        </div>
+
+                        {/* Card 3: Total Pools */}
+                        <div className="bg-[#181a20]/60 border border-white/10 p-5 rounded-2xl relative overflow-hidden group hover:border-green/50 transition-colors">
+                            <div className="absolute -right-6 -bottom-6 text-green/10 group-hover:text-green/20 transition-colors transform rotate-12"><TrendingUp size={100}/></div>
+                            <div className="relative z-10">
+                                <p className="text-gray-400 text-xs font-bold uppercase tracking-wider mb-1">Total Pools</p>
+                                <h3 className="text-3xl font-black text-green tracking-tight">{stats.pools.length}</h3>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* 2. HOT POOL BANNER */}
+                    {hotPool && parseFloat(hotPool.balance || "0") > 0 && (
+                        <div className="relative bg-gradient-to-r from-yellow-600/20 to-orange-600/20 border border-orange-500/30 rounded-2xl p-6 overflow-hidden">
+                            <div className="absolute top-0 right-0 p-4"><Flame className="text-orange-500 animate-pulse" size={32}/></div>
+                            <div className="relative z-10">
+                                <div className="flex items-center gap-2 mb-2">
+                                    <span className="bg-orange-500 text-black text-[10px] font-bold px-2 py-0.5 rounded uppercase">Hot 🔥</span>
+                                    <span className="text-orange-400 text-xs font-mono">Highest Volume</span>
                                 </div>
-                            </div>            </div>
+                                <h3 className="text-2xl font-bold text-white mb-1">{hotPool.name}</h3>
+                                <p className="text-sm text-gray-400 mb-4 max-w-md truncate">{hotPool.description}</p>
+                                <div className="flex items-center gap-6">
+                                    <div><span className="text-xs text-gray-400 block">Current Pot</span><span className="text-xl font-bold text-white">{hotPool.balance} SUI</span></div>
+                                    <div><span className="text-xs text-gray-400 block">Participants</span><span className="text-xl font-bold text-white">{hotPool.participants.length}/{hotPool.capacity}</span></div>
+                                    <button onClick={() => openPoolModal(hotPool.id)} className="bg-white text-black font-bold px-6 py-2 rounded-lg hover:scale-105 transition flex items-center gap-2 text-sm">
+                                        View Details <ArrowUpRight size={16}/>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* 3. FILTERS & TABLE */}
+                    <div className="bg-[#181a20]/80 border border-white/10 rounded-2xl overflow-hidden flex flex-col">
+                        {/* Toolbar */}
+                        <div className="p-4 border-b border-white/5 flex justify-between items-center gap-4">
+                            <div className="relative flex-1 max-w-md">
+                                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500"/>
+                                <input 
+                                    type="text" 
+                                    placeholder="Search pools..." 
+                                    value={searchTerm}
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                    className="w-full bg-black/40 border border-white/10 rounded-lg pl-10 pr-4 py-2 text-sm text-white focus:border-primary outline-none"
+                                />
+                            </div>
+                            <div className="flex items-center gap-2 bg-black/40 p-1 rounded-lg border border-white/10">
+                                {['all', 'active', 'full'].map(status => (
+                                    <button 
+                                        key={status}
+                                        onClick={() => setFilterStatus(status as any)}
+                                        className={`px-3 py-1.5 rounded-md text-xs font-bold capitalize transition ${filterStatus === status ? 'bg-white/10 text-white' : 'text-gray-500 hover:text-gray-300'}`}
+                                    >
+                                        {status}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        {/* Table */}
+                        <table className="w-full text-left">
+                            <thead className="bg-white/5 text-xs text-gray-400 uppercase">
+                                <tr><th className="pl-6 py-4">Name</th><th>Balance</th><th>Fee</th><th>Status</th><th className="pr-6 text-right">Action</th></tr>
+                            </thead>
+                            <tbody className="text-sm text-white">
+                                {stats.loading ? (
+                                    <tr><td colSpan={5} className="text-center py-10"><Loader2 className="animate-spin mx-auto text-primary"/></td></tr>
+                                ) : filteredPools.length === 0 ? (
+                                    <tr><td colSpan={5} className="text-center py-10 text-gray-500">No pools found matching your criteria.</td></tr>
+                                ) : (
+                                    filteredPools.map(pool => (
+                                        <tr key={pool.id} className="border-b border-white/5 hover:bg-white/5 transition group">
+                                            <td className="pl-6 py-4 font-bold flex flex-col">
+                                                <span>{pool.name}</span>
+                                                <span className="text-[10px] text-gray-500 font-normal">{pool.participants.length} / {pool.capacity} Users</span>
+                                            </td>
+                                            <td className="py-4 text-white font-mono font-bold">{pool.balance || '0.00'} SUI</td>
+                                            <td className="py-4 text-green font-mono text-xs">{pool.fee}</td>
+                                            <td className="py-4"><span className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider ${pool.status === 'Full' ? 'bg-red-500/10 text-red-500 border border-red-500/20' : 'bg-green/10 text-green border border-green/20'}`}>{pool.status}</span></td>
+                                            <td className="pr-6 py-4 text-right">
+                                                <button onClick={() => openPoolModal(pool.id)} className="border border-white/10 hover:bg-white text-white hover:text-black px-4 py-2 rounded-lg transition text-xs font-bold">
+                                                    View
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    ))
+                                )}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
         )}
       </main>
 
